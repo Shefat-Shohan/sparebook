@@ -5,3 +5,4 @@ vendor
 reference/open-design
 dist
 *.sqlite
+.claude/launch.json
