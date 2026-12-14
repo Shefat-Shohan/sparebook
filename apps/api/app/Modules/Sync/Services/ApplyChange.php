@@ -8,11 +8,15 @@ use App\Modules\Trade\Models\Document;
 use App\Modules\Trade\Models\DocumentLine;
 use App\Modules\Trade\Models\Item;
 use App\Modules\Trade\Models\Party;
+use App\Modules\Trade\Support\Allocation;
 use App\Modules\Trade\Support\Money;
+use App\Modules\Trade\Support\MoneyKinds;
 use App\Modules\Trade\Support\SaleTotals;
 use App\Modules\Trade\Support\SaleTotalsRefused;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 /**
  * Applies one pushed change inside one transaction. The business's change counter is locked first,
@@ -40,6 +44,9 @@ class ApplyChange
                     'payment_out' => $this->postPaymentOut($businessId, $version, $data),
                     'stock_adjust' => $this->postStockAdjust($businessId, $version, $data),
                     'reverse' => $this->postReverse($businessId, $version, $data),
+                    'expense' => $this->postExpense($businessId, $version, $data),
+                    'transfer' => $this->postTransfer($businessId, $version, $data),
+                    'money_adjust' => $this->postMoneyAdjust($businessId, $version, $data),
                 };
             });
         } catch (SyncRejected $e) {
@@ -367,7 +374,7 @@ class ApplyChange
 
         $target = Document::where('business_id', $businessId)->find($d['target_id'])
             ?? throw new SyncRejected('unknown_document');
-        if (! in_array($target->type, ['sale', 'purchase', 'payment_in', 'payment_out', 'stock_adjustment'], true)) {
+        if (! in_array($target->type, ['sale', 'purchase', 'payment_in', 'payment_out', 'stock_adjustment', 'expense', 'transfer', 'money_adjust'], true)) {
             throw new SyncRejected('not_reversible');
         }
         if ($target->status !== 'posted') {
@@ -433,6 +440,10 @@ class ApplyChange
             'id' => ['required', 'uuid'], 'series' => ['required', 'string', 'max:20'],
             'number' => ['required', 'integer', 'min:1'], 'party_id' => ['required', 'uuid'],
             'doc_date' => ['required', 'date'], 'total' => ['required', 'integer', 'min:1'],
+            'account' => ['nullable', Rule::in(MoneyKinds::ACCOUNTS)],
+            'allocations' => ['nullable', 'array', 'max:500'],
+            'allocations.*.id' => ['required', 'uuid'], 'allocations.*.bill_id' => ['required', 'uuid'],
+            'allocations.*.amount' => ['required', 'integer', 'min:1'],
         ]);
 
         if ($this->alreadyApplied($businessId, $d['id'])) {
@@ -450,10 +461,11 @@ class ApplyChange
         $doc->forceFill([
             'business_id' => $businessId, 'type' => 'payment_out', 'series' => $d['series'], 'number' => $d['number'],
             'party_id' => $party->id, 'doc_date' => $d['doc_date'], 'total' => $d['total'],
-            'paid' => $d['total'], 'version' => $version,
+            'paid' => $d['total'], 'account' => $d['account'] ?? 'cash', 'version' => $version,
         ])->save();
 
-        $this->post($businessId, $doc->id, $party->id, now(), [['payable', $d['total'], 0], ['cash', 0, $d['total']]]);
+        $this->post($businessId, $doc->id, $party->id, now(), [['payable', $d['total'], 0], [$d['account'] ?? 'cash', 0, $d['total']]]);
+        $this->allocate($businessId, $version, $doc, 'purchase', $d['allocations'] ?? []);
         $party->forceFill(['balance' => $party->balance + $d['total'], 'version' => $version])->save();
 
         $this->outbox($businessId, 'document.posted', ['id' => $doc->id, 'type' => 'payment_out']);
@@ -467,6 +479,10 @@ class ApplyChange
             'id' => ['required', 'uuid'], 'series' => ['required', 'string', 'max:20'],
             'number' => ['required', 'integer', 'min:1'], 'party_id' => ['required', 'uuid'],
             'doc_date' => ['required', 'date'], 'total' => ['required', 'integer', 'min:1'],
+            'account' => ['nullable', Rule::in(MoneyKinds::ACCOUNTS)],
+            'allocations' => ['nullable', 'array', 'max:500'],
+            'allocations.*.id' => ['required', 'uuid'], 'allocations.*.bill_id' => ['required', 'uuid'],
+            'allocations.*.amount' => ['required', 'integer', 'min:1'],
         ]);
 
         if ($this->alreadyApplied($businessId, $d['id'])) {
@@ -484,16 +500,137 @@ class ApplyChange
         $doc->forceFill([
             'business_id' => $businessId, 'type' => 'payment_in', 'series' => $d['series'], 'number' => $d['number'],
             'party_id' => $party->id, 'doc_date' => $d['doc_date'], 'total' => $d['total'],
-            'paid' => $d['total'], 'version' => $version,
+            'paid' => $d['total'], 'account' => $d['account'] ?? 'cash', 'version' => $version,
         ])->save();
 
         $now = now();
-        $this->post($businessId, $doc->id, $party->id, $now, [['cash', $d['total'], 0], ['receivable', 0, $d['total']]]);
+        $this->post($businessId, $doc->id, $party->id, $now, [[$d['account'] ?? 'cash', $d['total'], 0], ['receivable', 0, $d['total']]]);
+        $this->allocate($businessId, $version, $doc, 'sale', $d['allocations'] ?? []);
         $party->forceFill(['balance' => $party->balance - $d['total'], 'version' => $version])->save();
 
         $this->outbox($businessId, 'document.posted', ['id' => $doc->id, 'type' => 'payment_in']);
 
         return 'applied';
+    }
+
+    /** Money spent on running the shop (rent, salary, tea...), paid from one money account. */
+    private function postExpense(string $businessId, int $version, array $data): string
+    {
+        $d = $this->validate($data, [
+            'id' => ['required', 'uuid'], 'series' => ['required', 'string', 'max:20'],
+            'number' => ['required', 'integer', 'min:1'], 'doc_date' => ['required', 'date'],
+            'total' => ['required', 'integer', 'min:1'],
+            'account' => ['required', Rule::in(MoneyKinds::ACCOUNTS)],
+            'category' => ['required', Rule::in(MoneyKinds::EXPENSE_CATEGORIES)],
+            'note' => ['nullable', 'string', 'max:200'],
+        ]);
+
+        return $this->postMoneyDocument($businessId, $version, 'expense', $d, [
+            ['expense', $d['total'], 0], [$d['account'], 0, $d['total']],
+        ]);
+    }
+
+    /** Money moved between two of the shop's own accounts, such as cash deposited in the bank. */
+    private function postTransfer(string $businessId, int $version, array $data): string
+    {
+        $d = $this->validate($data, [
+            'id' => ['required', 'uuid'], 'series' => ['required', 'string', 'max:20'],
+            'number' => ['required', 'integer', 'min:1'], 'doc_date' => ['required', 'date'],
+            'total' => ['required', 'integer', 'min:1'],
+            'account' => ['required', Rule::in(MoneyKinds::ACCOUNTS)],
+            'to_account' => ['required', Rule::in(MoneyKinds::ACCOUNTS), 'different:account'],
+            'note' => ['nullable', 'string', 'max:200'],
+        ]);
+
+        return $this->postMoneyDocument($businessId, $version, 'transfer', $d, [
+            [$d['to_account'], $d['total'], 0], [$d['account'], 0, $d['total']],
+        ]);
+    }
+
+    /**
+     * Money put into or taken out of an account that is not a sale, purchase or expense: the opening
+     * balance, or the owner adding or taking money. A positive total adds money, a negative one removes it.
+     */
+    private function postMoneyAdjust(string $businessId, int $version, array $data): string
+    {
+        $d = $this->validate($data, [
+            'id' => ['required', 'uuid'], 'series' => ['required', 'string', 'max:20'],
+            'number' => ['required', 'integer', 'min:1'], 'doc_date' => ['required', 'date'],
+            'total' => ['required', 'integer', 'not_in:0'],
+            'account' => ['required', Rule::in(MoneyKinds::ACCOUNTS)],
+            'note' => ['nullable', 'string', 'max:200'],
+        ]);
+        $amount = abs($d['total']);
+        $lines = $d['total'] > 0
+            ? [[$d['account'], $amount, 0], ['owner_equity', 0, $amount]]
+            : [['owner_equity', $amount, 0], [$d['account'], 0, $amount]];
+
+        return $this->postMoneyDocument($businessId, $version, 'money_adjust', $d, $lines);
+    }
+
+    /** Saves a memo that moves only money, with no party and no items, and posts its ledger lines. */
+    private function postMoneyDocument(string $businessId, int $version, string $type, array $d, array $lines): string
+    {
+        if ($this->alreadyApplied($businessId, $d['id'])) {
+            return 'already_applied';
+        }
+        $this->guardNumber($businessId, $d);
+
+        $doc = new Document(['id' => $d['id']]);
+        $doc->forceFill([
+            'business_id' => $businessId, 'type' => $type, 'series' => $d['series'], 'number' => $d['number'],
+            'party_id' => null, 'doc_date' => $d['doc_date'], 'total' => $d['total'], 'paid' => 0,
+            'account' => $d['account'], 'to_account' => $d['to_account'] ?? null,
+            'category' => $d['category'] ?? null, 'note' => $d['note'] ?? null, 'version' => $version,
+        ])->save();
+
+        $this->post($businessId, $doc->id, null, now(), $lines);
+        $this->outbox($businessId, 'document.posted', ['id' => $doc->id, 'type' => $type]);
+
+        return 'applied';
+    }
+
+    /**
+     * Matches a payment to the party's open bills (sales for money in, purchases for money out): the bills the
+     * device chose first, then the oldest. A chosen bill that is no longer open is skipped, so a payment made
+     * on a phone that had not yet heard of another phone's payment still lands; its rows come back on pull.
+     */
+    private function allocate(string $businessId, int $version, Document $payment, string $billType, array $requested): void
+    {
+        $billIds = array_unique(array_column($requested, 'bill_id'));
+        $known = Document::where('business_id', $businessId)->where('party_id', $payment->party_id)
+            ->where('type', $billType)->whereIn('id', $billIds)->count();
+        if ($known !== count($billIds)) {
+            throw new SyncRejected('invalid', ['allocations' => ['not_this_partys_bill']]);
+        }
+
+        $open = DB::table('documents as d')
+            ->where('d.business_id', $businessId)->where('d.party_id', $payment->party_id)
+            ->where('d.type', $billType)->where('d.status', 'posted')
+            ->orderBy('d.doc_date')->orderBy('d.id')
+            ->get(['d.id', DB::raw("d.total - d.paid - coalesce((select sum(a.amount) from payment_allocations a
+                join documents p on p.id = a.payment_id where a.bill_id = d.id and p.status = 'posted'), 0) as open")])
+            ->map(fn ($b) => ['id' => $b->id, 'open' => (int) $b->open])->all();
+
+        $plan = Allocation::plan(
+            $open,
+            (int) $payment->total,
+            array_map(fn ($r) => ['billId' => $r['bill_id'], 'amount' => $r['amount']], $requested),
+        );
+
+        // Keep the device's row id for a bill it chose, so its own row is updated rather than doubled.
+        $ids = [];
+        foreach ($requested as $r) {
+            $ids[$r['bill_id']] ??= $r['id'];
+        }
+        $now = now();
+        foreach ($plan as $a) {
+            DB::table('payment_allocations')->insert([
+                'id' => $ids[$a['billId']] ?? (string) Str::uuid7(), 'business_id' => $businessId,
+                'payment_id' => $payment->id, 'bill_id' => $a['billId'], 'amount' => $a['amount'],
+                'version' => $version, 'created_at' => $now, 'updated_at' => $now,
+            ]);
+        }
     }
 
     private function guardOwnership(?object $row, string $businessId): void

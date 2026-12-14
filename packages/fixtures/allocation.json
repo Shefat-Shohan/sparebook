@@ -1,0 +1,11 @@
+[
+  { "name": "oldest bills first", "open": [{ "id": "A", "open": 500 }, { "id": "B", "open": 300 }, { "id": "C", "open": 200 }], "amount": 600, "requested": [], "expected": [{ "billId": "A", "amount": 500 }, { "billId": "B", "amount": 100 }] },
+  { "name": "a chosen bill is paid first, the rest goes oldest first", "open": [{ "id": "A", "open": 500 }, { "id": "B", "open": 300 }, { "id": "C", "open": 200 }], "amount": 300, "requested": [{ "billId": "C", "amount": 200 }], "expected": [{ "billId": "C", "amount": 200 }, { "billId": "A", "amount": 100 }] },
+  { "name": "asking for more than a bill still owes takes only what it owes", "open": [{ "id": "A", "open": 500 }, { "id": "B", "open": 300 }], "amount": 400, "requested": [{ "billId": "B", "amount": 400 }], "expected": [{ "billId": "B", "amount": 300 }, { "billId": "A", "amount": 100 }] },
+  { "name": "a bill already paid elsewhere is skipped", "open": [{ "id": "A", "open": 500 }], "amount": 100, "requested": [{ "billId": "Z", "amount": 100 }], "expected": [{ "billId": "A", "amount": 100 }] },
+  { "name": "more than everything owed leaves the rest unmatched", "open": [{ "id": "A", "open": 500 }, { "id": "B", "open": 300 }, { "id": "C", "open": 200 }], "amount": 1200, "requested": [], "expected": [{ "billId": "A", "amount": 500 }, { "billId": "B", "amount": 300 }, { "billId": "C", "amount": 200 }] },
+  { "name": "fully paid bills are passed over", "open": [{ "id": "A", "open": 0 }, { "id": "B", "open": 50 }], "amount": 50, "requested": [], "expected": [{ "billId": "B", "amount": 50 }] },
+  { "name": "chosen bills together asking for more than the payment", "open": [{ "id": "A", "open": 500 }, { "id": "B", "open": 300 }, { "id": "C", "open": 200 }], "amount": 400, "requested": [{ "billId": "B", "amount": 300 }, { "billId": "C", "amount": 200 }], "expected": [{ "billId": "B", "amount": 300 }, { "billId": "C", "amount": 100 }] },
+  { "name": "a bill chosen twice is paid once", "open": [{ "id": "A", "open": 500 }, { "id": "B", "open": 300 }], "amount": 600, "requested": [{ "billId": "B", "amount": 300 }, { "billId": "B", "amount": 300 }], "expected": [{ "billId": "B", "amount": 300 }, { "billId": "A", "amount": 300 }] },
+  { "name": "no open bills", "open": [], "amount": 100, "requested": [], "expected": [] }
+]

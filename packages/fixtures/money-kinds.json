@@ -1,0 +1,4 @@
+{
+  "accounts": ["cash", "bank", "bkash", "nagad"],
+  "expenseCategories": ["rent", "salary", "electricity", "transport", "snacks", "phone", "repair", "other"]
+}

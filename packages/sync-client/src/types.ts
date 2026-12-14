@@ -11,7 +11,7 @@ export interface SqlDb {
 
 /** A change in the shape the push endpoint takes. */
 export interface Change {
-  table: 'items' | 'parties' | 'sale' | 'payment_in' | 'purchase' | 'payment_out' | 'stock_adjust' | 'reverse';
+  table: 'items' | 'parties' | 'sale' | 'payment_in' | 'purchase' | 'payment_out' | 'stock_adjust' | 'reverse' | 'expense' | 'transfer' | 'money_adjust';
   data: Record<string, unknown> & { id: string };
 }
 

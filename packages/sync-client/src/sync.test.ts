@@ -120,7 +120,10 @@ describe('saving a sale on the phone', () => {
     const entries = await store.pending(10);
     expect(entries.at(-1)!.change).toEqual({
       table: 'payment_in',
-      data: { id: 'pay-1', series: 'R', number: 1, party_id: PARTY, doc_date: '2026-12-14', total: 20000 },
+      data: {
+        id: 'pay-1', series: 'R', number: 1, party_id: PARTY, doc_date: '2026-12-14', total: 20000, account: 'cash',
+        allocations: [{ id: expect.any(String), bill_id: 'doc-1', amount: 20000 }], // matched to the open sale
+      },
     });
   });
 
@@ -163,7 +166,10 @@ describe('saving a sale on the phone', () => {
     expect(await store.nextNumber('R')).toBe(1); // customer receipts are untouched
     expect((await store.pending(10)).at(-1)!.change).toEqual({
       table: 'payment_out',
-      data: { id: 'out-1', series: 'S', number: 1, party_id: PARTY, doc_date: '2026-12-15', total: 5000 },
+      data: {
+        id: 'out-1', series: 'S', number: 1, party_id: PARTY, doc_date: '2026-12-15', total: 5000, account: 'cash',
+        allocations: [{ id: expect.any(String), bill_id: 'buy-1', amount: 5000 }], // matched to the open purchase
+      },
     });
   });
 
@@ -453,6 +459,169 @@ describe('item edit, hide and history', () => {
     expect(history[2]).toMatchObject({ party: 'Rahim', rate: 35000, amount: 87500, series: 'A', number: 1 });
     expect(await store.itemHistory(ITEM, 2)).toHaveLength(2);
     expect(await store.itemHistory('nope')).toEqual([]);
+  });
+});
+
+describe('party statement', () => {
+  // ids sort in the order the memos were made, as real UUIDv7 ids do
+  async function history() {
+    await store.saveSale(sale('s01', 1, { doc_date: '2026-12-13' })); // +87500 sold, 30000 paid: owes 57500
+    await store.savePaymentIn({ id: 's02', partyId: PARTY, amount: 20000, docDate: '2026-12-14' }); // owes 37500
+    await store.saveSale(sale('s03', 2, { doc_date: '2026-12-14', paid: 0 })); // owes 125000 ...
+    await store.reverseDocument({ id: 's04', targetId: 's03', docDate: '2026-12-14' }); // ... until cancelled
+    await store.savePurchase({ // bought back from them: 40000, 10000 paid, so 30000 comes off what they owe
+      table: 'purchase',
+      data: { id: 's05', series: 'P', number: 1, party_id: PARTY, doc_date: '2026-12-15', paid: 10000, total: 40000, lines: [{ id: 'bl', item_id: ITEM, qty_milli: 2000, rate: 20000 }] },
+    });
+    await store.savePaymentOut({ id: 's06', partyId: PARTY, amount: 5000, docDate: '2026-12-16' }); // owes 12500
+  }
+
+  it('lists every memo with a running balance that ends at the party balance', async () => {
+    await history();
+    const s = await store.partyStatement(PARTY);
+    expect(s.opening).toBe(0);
+    expect(s.rows.map((r) => [r.type, r.debit, r.credit, r.balance, r.cancelled])).toEqual([
+      ['sale', 87500, 30000, 57500, false],
+      ['payment_in', 0, 20000, 37500, false],
+      ['sale', 0, 0, 37500, true],
+      ['purchase', 10000, 40000, 7500, false],
+      ['payment_out', 5000, 0, 12500, false],
+    ]);
+    expect(s.totals).toEqual({ debit: 102500, credit: 90000 });
+    expect(s.closing).toBe(12500);
+    expect((await store.listParties()).find((p) => p.id === PARTY)!.balance).toBe(s.closing);
+  });
+
+  it('for a date range, carries earlier memos into the opening balance', async () => {
+    await history();
+    const s = await store.partyStatement(PARTY, { from: '2026-12-14', to: '2026-12-15' });
+    expect(s.opening).toBe(57500);
+    expect(s.rows.map((r) => r.docDate)).toEqual(['2026-12-14', '2026-12-14', '2026-12-15']);
+    expect(s.closing).toBe(7500);
+    expect(s.opening + s.totals.debit - s.totals.credit).toBe(s.closing);
+  });
+
+  it('is empty for a party with no memos', async () => {
+    expect(await store.partyStatement(PARTY)).toMatchObject({ opening: 0, rows: [], closing: 0 });
+  });
+});
+
+describe('money accounts, expenses and the cash book', () => {
+  async function day() {
+    await store.saveMoneyAdjust({ id: 'm01', amount: 500000, docDate: '2026-12-13', account: 'cash', note: 'Opening cash' });
+    await store.saveSale(sale('m02', 1, { doc_date: '2026-12-14' })); // 30000 paid in cash
+    await store.savePaymentIn({ id: 'm03', partyId: PARTY, amount: 20000, docDate: '2026-12-14', account: 'bkash' });
+    await store.saveExpense({ id: 'm04', amount: 5000, docDate: '2026-12-14', account: 'cash', category: 'snacks' });
+    await store.saveTransfer({ id: 'm05', amount: 100000, docDate: '2026-12-14', from: 'cash', to: 'bank' });
+    await store.saveExpense({ id: 'm06', amount: 9999, docDate: '2026-12-14', account: 'cash', category: 'rent' });
+    await store.reverseDocument({ id: 'm07', targetId: 'm06', docDate: '2026-12-14' }); // a mistake, cancelled
+  }
+
+  it('keeps a balance for each account', async () => {
+    await day();
+    expect(await store.moneyBalances()).toEqual({ cash: 500000 + 30000 - 5000 - 100000, bank: 100000, bkash: 20000, nagad: 0 });
+  });
+
+  it('shows a day with each account opening, in, out and closing, and every movement', async () => {
+    await day();
+    const book = await store.cashBook('2026-12-14');
+    expect(book.accounts.cash).toEqual({ opening: 500000, in: 30000, out: 105000, closing: 425000 });
+    expect(book.accounts.bank).toEqual({ opening: 0, in: 100000, out: 0, closing: 100000 });
+    expect(book.accounts.bkash).toEqual({ opening: 0, in: 20000, out: 0, closing: 20000 });
+    expect(book.movements.map((m) => [m.type, m.account, m.amount])).toEqual([
+      ['sale', 'cash', 30000],
+      ['payment_in', 'bkash', 20000],
+      ['expense', 'cash', -5000],
+      ['transfer', 'cash', -100000],
+      ['transfer', 'bank', 100000],
+    ]);
+    expect(book.movements.find((m) => m.type === 'payment_in')!.party).toBe('Rahim');
+  });
+
+  it('counts expenses in the daily report and only the cash account in its cash figures', async () => {
+    await day();
+    const r = await store.dailyReport('2026-12-14');
+    expect(r.expenses).toEqual({ count: 1, total: 5000, byCategory: { snacks: 5000 } });
+    expect(r.netProfit).toBe(r.profit - 5000);
+    expect(r.cash).toEqual({ in: 30000, out: 105000, net: -75000 });
+  });
+
+  it('queues each money memo in the shape the server takes', async () => {
+    await day();
+    const changes = (await store.pending(50)).map((e) => e.change);
+    expect(changes.find((c) => c.data.id === 'm01')).toEqual({
+      table: 'money_adjust', data: { id: 'm01', series: 'K', number: 1, doc_date: '2026-12-13', total: 500000, account: 'cash', note: 'Opening cash' },
+    });
+    expect(changes.find((c) => c.data.id === 'm03')!.data.account).toBe('bkash');
+    expect(changes.find((c) => c.data.id === 'm04')).toMatchObject({ table: 'expense', data: { series: 'E', category: 'snacks', account: 'cash' } });
+    expect(changes.find((c) => c.data.id === 'm05')).toMatchObject({ table: 'transfer', data: { series: 'T', account: 'cash', to_account: 'bank' } });
+  });
+
+  it('refuses money memos that make no sense', async () => {
+    await expect(store.saveTransfer({ id: 'x1', amount: 100, docDate: '2026-12-14', from: 'cash', to: 'cash' })).rejects.toThrow();
+    await expect(store.saveExpense({ id: 'x2', amount: 0, docDate: '2026-12-14', account: 'cash', category: 'rent' })).rejects.toThrow();
+    await expect(store.saveMoneyAdjust({ id: 'x3', amount: 0, docDate: '2026-12-14', account: 'cash' })).rejects.toThrow();
+    await expect(store.savePaymentIn({ id: 'x4', partyId: PARTY, amount: 100, docDate: '2026-12-14', account: 'wallet' as never })).rejects.toThrow();
+  });
+
+  it('upgrades a database made before money accounts, keeping its memos as cash', async () => {
+    const old = openNodeSqlite();
+    await old.exec(`CREATE TABLE documents (
+      id TEXT PRIMARY KEY, type TEXT NOT NULL, series TEXT NOT NULL, number INTEGER NOT NULL,
+      party_id TEXT, doc_date TEXT NOT NULL, subtotal INTEGER NOT NULL DEFAULT 0, discount INTEGER NOT NULL DEFAULT 0,
+      total INTEGER NOT NULL, paid INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'posted',
+      revision INTEGER NOT NULL DEFAULT 1, version INTEGER NOT NULL DEFAULT 0)`);
+    await old.run(`INSERT INTO documents (id, type, series, number, doc_date, total, paid) VALUES ('old', 'sale', 'A', 1, '2026-12-01', 1000, 1000)`);
+    const upgraded = new SqlStore(old);
+    await upgraded.init();
+    await upgraded.init(); // running again changes nothing
+    expect((await upgraded.moneyBalances()).cash).toBe(1000);
+    await upgraded.saveExpense({ id: 'new', amount: 400, docDate: '2026-12-02', account: 'cash', category: 'other' });
+    expect((await upgraded.moneyBalances()).cash).toBe(600);
+  });
+});
+
+describe('matching payments to bills', () => {
+  let n = 0;
+  const id = () => `a-${String(++n).padStart(4, '0')}`;
+  beforeEach(async () => {
+    // two credit sales to Rahim: 57500 owed on 13 Dec, then 87500 owed on 14 Dec
+    await store.saveSale(sale('bill-1', 1, { doc_date: '2026-12-13' }));
+    await store.saveSale(sale('bill-2', 2, { doc_date: '2026-12-14', paid: 0 }));
+  });
+
+  it('lists what is still owed on each bill, oldest first', async () => {
+    expect((await store.openBills(PARTY, 'sale')).map((b) => [b.id, b.open])).toEqual([['bill-1', 57500], ['bill-2', 87500]]);
+  });
+
+  it('settles the oldest bill first when nothing is chosen', async () => {
+    await store.savePaymentIn({ id: 'pay-1', partyId: PARTY, amount: 60000, docDate: '2026-12-15', newId: id });
+    expect((await store.openBills(PARTY, 'sale')).map((b) => [b.id, b.open])).toEqual([['bill-2', 85000]]);
+  });
+
+  it('settles the chosen bill first', async () => {
+    await store.savePaymentIn({
+      id: 'pay-1', partyId: PARTY, amount: 60000, docDate: '2026-12-15', newId: id,
+      allocations: [{ billId: 'bill-2', amount: 87500 }],
+    });
+    expect((await store.openBills(PARTY, 'sale')).map((b) => [b.id, b.open])).toEqual([['bill-1', 57500], ['bill-2', 27500]]);
+  });
+
+  it('opens the bill again when the payment is cancelled', async () => {
+    await store.savePaymentIn({ id: 'pay-1', partyId: PARTY, amount: 57500, docDate: '2026-12-15', newId: id });
+    expect((await store.openBills(PARTY, 'sale')).map((b) => b.id)).toEqual(['bill-2']);
+    await store.reverseDocument({ id: 'rev-1', targetId: 'pay-1', docDate: '2026-12-15' });
+    expect((await store.openBills(PARTY, 'sale')).map((b) => [b.id, b.open])).toEqual([['bill-1', 57500], ['bill-2', 87500]]);
+  });
+
+  it("takes the server's matches over its own when they differ", async () => {
+    await store.savePaymentIn({
+      id: 'pay-1', partyId: PARTY, amount: 20000, docDate: '2026-12-15', newId: id, allocations: [{ billId: 'bill-2', amount: 20000 }],
+    });
+    // another phone had already paid bill-2 in full, so the server matched this payment to bill-1
+    await store.applyPull({ payment_allocations: [{ id: 'srv-1', payment_id: 'pay-1', bill_id: 'bill-1', amount: 20000, version: 9 }] }, 9);
+    expect(await db.all(`SELECT id, bill_id, amount FROM payment_allocations WHERE payment_id = 'pay-1'`))
+      .toEqual([{ id: 'srv-1', bill_id: 'bill-1', amount: 20000 }]);
   });
 });
 

@@ -1,6 +1,11 @@
 import { lineAmount } from '@sparebook/domain/src/money';
-import { dailyReport, outstanding, type DailyReport, type Outstanding } from './report';
-import { PULL_TABLES, SCHEMA_SQL } from './schema';
+import { planAllocation, type Allocation } from '@sparebook/domain/src/allocation';
+import { EXPENSE_CATEGORIES, isMoneyAccount, type ExpenseCategory, type MoneyAccount } from '@sparebook/domain/src/money-kinds';
+import {
+  cashBook, dailyReport, moneyBalances, outstanding, partyStatement,
+  type CashBook, type DailyReport, type Outstanding, type PartyStatement,
+} from './report';
+import { ADDED_COLUMNS, PULL_TABLES, SCHEMA_SQL } from './schema';
 import type { Change, OutboxEntry, PushResult, SqlDb, SqlValue, SyncStatus } from './types';
 
 export interface SaleChange {
@@ -19,6 +24,29 @@ export interface PurchaseChange {
     paid: number; total: number;
     lines: { id: string; item_id: string; qty_milli: number; rate: number }[];
   };
+}
+
+export interface OpenBillRow {
+  id: string;
+  series: string;
+  number: number;
+  docDate: string;
+  total: number;
+  /** What is still owed on this bill. */
+  open: number;
+}
+
+export interface PaymentInput {
+  id: string;
+  partyId: string;
+  amount: number;
+  docDate: string;
+  /** Where the money went or came from. Defaults to cash. */
+  account?: MoneyAccount;
+  /** Bills the shopkeeper chose to settle first. Whatever is left goes to the oldest open bills. */
+  allocations?: Allocation[];
+  /** Makes ids for the payment's bill matches. Defaults to the platform's random UUID where there is one. */
+  newId?: () => string;
 }
 
 /** What a memo did to item stock and to one party's balance on this phone. */
@@ -98,6 +126,11 @@ export class SqlStore {
 
   async init(): Promise<void> {
     await this.db.exec(SCHEMA_SQL);
+    // an older database keeps its tables, so add any column it is missing
+    for (const { table, column, type } of ADDED_COLUMNS) {
+      const cols = await this.db.all<{ name: string }>(`PRAGMA table_info(${table})`);
+      if (!cols.some((c) => c.name === column)) await this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+    }
   }
 
   async getCursor(): Promise<number> {
@@ -233,6 +266,14 @@ export class SqlStore {
   async applyPull(changes: Record<string, Record<string, unknown>[]>, cursor: number): Promise<number> {
     let rows = 0;
     await this.db.transaction(async () => {
+      // the server may have matched a payment differently (another phone paid a bill first): its rows win
+      const pulledPayments = [...new Set((changes.payment_allocations ?? []).map((r) => String(r.payment_id)))];
+      if (pulledPayments.length > 0) {
+        await this.db.run(
+          `DELETE FROM payment_allocations WHERE payment_id IN (${pulledPayments.map(() => '?').join(', ')})`,
+          pulledPayments,
+        );
+      }
       for (const [name, spec] of Object.entries(PULL_TABLES)) {
         for (const row of changes[name] ?? []) {
           const cols = [...spec.columns, ...(spec.soft ? ['deleted'] : [])];
@@ -413,7 +454,7 @@ export class SqlStore {
    * the receipt document, the lower balance and the outbox entry happen in one transaction.
    * Returns the receipt number (series 'R').
    */
-  savePaymentIn(p: { id: string; partyId: string; amount: number; docDate: string }): Promise<number> {
+  savePaymentIn(p: PaymentInput): Promise<number> {
     return this.recordPayment('payment_in', 'R', -p.amount, p);
   }
 
@@ -421,8 +462,54 @@ export class SqlStore {
    * Records money paid to a supplier against what the shop owes them (series 'S'). The supplier's
    * balance is negative while the shop owes, so paying moves it back up toward zero.
    */
-  savePaymentOut(p: { id: string; partyId: string; amount: number; docDate: string }): Promise<number> {
+  savePaymentOut(p: PaymentInput): Promise<number> {
     return this.recordPayment('payment_out', 'S', p.amount, p);
+  }
+
+  /** Money spent running the shop (series 'E'), paid from one money account. Returns the memo number. */
+  async saveExpense(e: { id: string; amount: number; docDate: string; account: MoneyAccount; category: ExpenseCategory; note?: string | null }): Promise<number> {
+    if (!Number.isInteger(e.amount) || e.amount <= 0) throw new Error('Expense must be a positive whole amount in poisha');
+    if (!EXPENSE_CATEGORIES.includes(e.category)) throw new Error('Unknown expense category');
+    return this.recordMoney('expense', 'E', { id: e.id, total: e.amount, docDate: e.docDate, account: e.account, category: e.category, note: e.note ?? null });
+  }
+
+  /** Money moved between two of the shop's own accounts (series 'T'), such as cash put in the bank. */
+  async saveTransfer(t: { id: string; amount: number; docDate: string; from: MoneyAccount; to: MoneyAccount; note?: string | null }): Promise<number> {
+    if (!Number.isInteger(t.amount) || t.amount <= 0) throw new Error('Transfer must be a positive whole amount in poisha');
+    if (t.from === t.to) throw new Error('A transfer needs two different accounts');
+    return this.recordMoney('transfer', 'T', { id: t.id, total: t.amount, docDate: t.docDate, account: t.from, toAccount: t.to, note: t.note ?? null });
+  }
+
+  /**
+   * Money added to or taken from an account that is not a sale, purchase or expense (series 'K'): the opening
+   * balance, or the owner putting money in or taking it out. A positive amount adds, a negative one removes.
+   */
+  async saveMoneyAdjust(a: { id: string; amount: number; docDate: string; account: MoneyAccount; note?: string | null }): Promise<number> {
+    if (!Number.isInteger(a.amount) || a.amount === 0) throw new Error('Adjustment must be a non-zero whole amount in poisha');
+    return this.recordMoney('money_adjust', 'K', { id: a.id, total: a.amount, docDate: a.docDate, account: a.account, note: a.note ?? null });
+  }
+
+  private async recordMoney(
+    table: 'expense' | 'transfer' | 'money_adjust',
+    series: string,
+    m: { id: string; total: number; docDate: string; account: string; toAccount?: string; category?: string; note: string | null },
+  ): Promise<number> {
+    if (!isMoneyAccount(m.account) || (m.toAccount !== undefined && !isMoneyAccount(m.toAccount))) throw new Error('Unknown money account');
+    let number = 0;
+    await this.db.transaction(async () => {
+      number = await this.nextNumber(series);
+      await this.db.run(
+        `INSERT INTO documents (id, type, series, number, party_id, doc_date, subtotal, discount, total, paid, status, revision, version, account, to_account, category, note)
+         VALUES (?, ?, ?, ?, NULL, ?, 0, 0, ?, 0, 'posted', 1, 0, ?, ?, ?, ?)`,
+        [m.id, table, series, number, m.docDate, m.total, m.account, m.toAccount ?? null, m.category ?? null, m.note],
+      );
+      const data: Change['data'] = { id: m.id, series, number, doc_date: m.docDate, total: m.total, account: m.account };
+      if (m.toAccount !== undefined) data.to_account = m.toAccount;
+      if (m.category !== undefined) data.category = m.category;
+      if (m.note) data.note = m.note;
+      await this.enqueue({ table, data });
+    });
+    return number;
   }
 
   /**
@@ -483,21 +570,37 @@ export class SqlStore {
     table: 'payment_in' | 'payment_out',
     series: string,
     balanceDelta: number,
-    p: { id: string; partyId: string; amount: number; docDate: string },
+    p: PaymentInput,
   ): Promise<number> {
     if (!Number.isInteger(p.amount) || p.amount <= 0) throw new Error('Payment must be a positive whole amount in poisha');
+    const account = p.account ?? 'cash';
+    if (!isMoneyAccount(account)) throw new Error('Unknown money account');
+    const newId = p.newId ?? (() => {
+      const id = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto?.randomUUID?.();
+      if (!id) throw new Error('Pass newId: this platform has no random UUID');
+      return id;
+    });
     let number = 0;
     await this.db.transaction(async () => {
       number = await this.nextNumber(series);
       await this.db.run(
-        `INSERT INTO documents (id, type, series, number, party_id, doc_date, subtotal, discount, total, paid, status, revision, version)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 'posted', 1, 0)`,
-        [p.id, table, series, number, p.partyId, p.docDate, p.amount, p.amount, p.amount],
+        `INSERT INTO documents (id, type, series, number, party_id, doc_date, subtotal, discount, total, paid, status, revision, version, account)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 'posted', 1, 0, ?)`,
+        [p.id, table, series, number, p.partyId, p.docDate, p.amount, p.amount, p.amount, account],
       );
+      const bills = await this.openBills(p.partyId, table === 'payment_in' ? 'sale' : 'purchase');
+      const plan = planAllocation(bills.map((b) => ({ id: b.id, open: b.open })), p.amount, p.allocations ?? []);
+      const allocations = plan.map((a) => ({ id: newId(), bill_id: a.billId, amount: a.amount }));
+      for (const a of allocations) {
+        await this.db.run(
+          `INSERT INTO payment_allocations (id, payment_id, bill_id, amount, version) VALUES (?, ?, ?, ?, 0)`,
+          [a.id, p.id, a.bill_id, a.amount],
+        );
+      }
       await this.db.run(`UPDATE parties SET balance = balance + ? WHERE id = ?`, [balanceDelta, p.partyId]);
       await this.enqueue({
         table,
-        data: { id: p.id, series, number, party_id: p.partyId, doc_date: p.docDate, total: p.amount },
+        data: { id: p.id, series, number, party_id: p.partyId, doc_date: p.docDate, total: p.amount, account, allocations },
       });
     });
     return number;
@@ -518,7 +621,7 @@ export class SqlStore {
       ))[0];
       if (!target) throw new Error('Unknown memo');
       if (target.status !== 'posted') throw new Error('This memo is already cancelled');
-      if (!['sale', 'purchase', 'payment_in', 'payment_out', 'stock_adjustment'].includes(target.type)) {
+      if (!['sale', 'purchase', 'payment_in', 'payment_out', 'stock_adjustment', 'expense', 'transfer', 'money_adjust'].includes(target.type)) {
         throw new Error('This kind of memo cannot be cancelled');
       }
 
@@ -547,6 +650,25 @@ export class SqlStore {
       });
     });
     return number;
+  }
+
+  /**
+   * A party's bills that still have money owing, oldest first: sales for a customer, purchases for a
+   * supplier. What is owed is the bill's due less every posted payment matched to it.
+   */
+  async openBills(partyId: string, type: 'sale' | 'purchase'): Promise<OpenBillRow[]> {
+    const rows = await this.db.all<{ id: string; series: string; number: number; doc_date: string; total: number; open: number }>(
+      `SELECT d.id, d.series, d.number, d.doc_date, d.total,
+              d.total - d.paid - COALESCE((SELECT SUM(a.amount) FROM payment_allocations a
+                JOIN documents p ON p.id = a.payment_id WHERE a.bill_id = d.id AND p.status = 'posted'), 0) AS open
+       FROM documents d
+       WHERE d.party_id = ? AND d.type = ? AND d.status = 'posted'
+       ORDER BY d.doc_date, d.id`,
+      [partyId, type],
+    );
+    return rows
+      .filter((r) => r.open > 0)
+      .map((r) => ({ id: r.id, series: r.series, number: r.number, docDate: r.doc_date, total: r.total, open: r.open }));
   }
 
   /** One day's memos, newest number first. Cancelled ones are included and marked; the cancelling memos themselves are not. */
@@ -627,6 +749,18 @@ export class SqlStore {
 
   outstanding(): Promise<Outstanding> {
     return outstanding(this.db);
+  }
+
+  partyStatement(partyId: string, range: { from?: string | null; to?: string | null } = {}): Promise<PartyStatement> {
+    return partyStatement(this.db, partyId, range);
+  }
+
+  moneyBalances(): Promise<Record<MoneyAccount, number>> {
+    return moneyBalances(this.db);
+  }
+
+  cashBook(date: string): Promise<CashBook> {
+    return cashBook(this.db, date);
   }
 
   async itemCount(): Promise<number> {

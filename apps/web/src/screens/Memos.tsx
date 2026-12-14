@@ -3,6 +3,7 @@ import { bdToday, formatDate, formatQty, formatTaka, shiftDate, toBanglaDigits, 
 import { t, type MessageKey } from '@sparebook/i18n';
 import { buildMemoReceipt, type ReceiptData } from '@sparebook/receipt';
 import type { MemoLine, MemoRow } from '@sparebook/sync-client';
+import { MEMO_TYPE_LABEL } from '../moneyLabels';
 import type { SyncConfig } from '../session';
 import { openShop } from '../shop';
 import { printSlip } from '../printing';
@@ -11,13 +12,7 @@ import { ReceiptSlip } from './ReceiptSlip';
 const newId = () => uuidv7((bytes) => crypto.getRandomValues(bytes));
 const money = (v: number) => formatTaka(v, { bnDigits: true });
 
-const typeLabel: Record<string, MessageKey> = {
-  sale: 'typeSale',
-  purchase: 'typePurchase',
-  payment_in: 'rejPaymentIn',
-  payment_out: 'rejPaymentOut',
-  stock_adjustment: 'typeAdjust',
-};
+const typeLabel = MEMO_TYPE_LABEL;
 
 /** One day's memos: see what was on a memo, print it again, or cancel it if it was a mistake. */
 export function Memos({ config, shopName, onBack }: { config: SyncConfig; shopName: string; onBack: () => void }) {
@@ -96,7 +91,7 @@ export function Memos({ config, shopName, onBack }: { config: SyncConfig; shopNa
               <button className="row memo-row" type="button" aria-expanded={open === m.id} onClick={() => void toggle(m.id)}>
                 <span>
                   <span className={cancelled ? 'struck' : undefined}>{`${t(typeLabel[m.type] ?? 'memo')} · ${m.series}-${toBanglaDigits(String(m.number))}`}</span>
-                  <small className="muted">{` · ${m.party ?? t('cashCustomer')}`}</small>
+                  {m.partyId || ['sale', 'purchase'].includes(m.type) ? <small className="muted">{` · ${m.party ?? t('cashCustomer')}`}</small> : null}
                 </span>
                 {cancelled ? <span className="error">{t('cancelledBadge')}</span> : <span />}
                 <strong className={cancelled ? 'struck' : undefined}>{money(m.total)}</strong>

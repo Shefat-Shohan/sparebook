@@ -26,9 +26,10 @@ interface Props {
   onOpenMemos: () => void;
   onOpenDues: () => void;
   onOpenPurchase: () => void;
+  onOpenMoney: () => void;
 }
 
-export function Counter({ config, shopName, onTokenRejected, onSignOut, onOpenMemos, onOpenDues, onOpenPurchase }: Props) {
+export function Counter({ config, shopName, onTokenRejected, onSignOut, onOpenMemos, onOpenDues, onOpenPurchase, onOpenMoney }: Props) {
   const { items, customers, ready, status, syncState, saveSale, addCustomer, addNewItem } = useShop(config, onTokenRejected);
   const [addingItem, setAddingItem] = useState(false);
   const [query, setQuery] = useState('');
@@ -90,6 +91,7 @@ export function Counter({ config, shopName, onTokenRejected, onSignOut, onOpenMe
         <button className="btn quiet" type="button" onClick={onOpenPurchase}>{t('purchaseTitle')}</button>
         <button className="btn quiet" type="button" onClick={onOpenDues}>{t('duesTitle')}</button>
         <button className="btn quiet" type="button" onClick={onOpenMemos}>{t('memoListTitle')}</button>
+        <button className="btn quiet" type="button" onClick={onOpenMoney}>{t('moneyTitle')}</button>
         <button
           className="btn quiet"
           type="button"

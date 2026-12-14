@@ -42,6 +42,7 @@ class SyncController
             'items' => [Item::withTrashed(), 'id'], 'parties' => [Party::withTrashed(), 'id'],
             'documents' => [Document::query(), 'id'], 'document_lines' => [DocumentLine::query(), 'id'],
             'item_stock' => [DB::table('item_stock'), 'item_id'],
+            'payment_allocations' => [DB::table('payment_allocations'), 'id'],
         ];
 
         $changes = [];

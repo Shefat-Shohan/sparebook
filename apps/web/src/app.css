@@ -34,6 +34,7 @@ button,input{font:inherit;color:inherit}
 .pick,.cart{display:flex;flex-direction:column;gap:var(--space-3);min-width:0}
 .list{border:1px solid var(--border-soft);border-radius:var(--radius-md)}
 .list li+li{border-top:1px solid var(--border-soft)}
+.list li.split{display:flex;align-items:center;gap:var(--space-2);padding-right:var(--space-3)}
 .row{display:grid;grid-template-columns:1fr auto auto;gap:var(--space-3);align-items:center;width:100%;min-height:var(--target-primary);padding:0 var(--space-4);border:0;background:transparent;text-align:left;cursor:pointer}
 .row:hover{background:var(--surface)}
 .cart-row{display:flex;align-items:center;gap:var(--space-2);min-height:var(--target-primary);padding:0 var(--space-3)}
@@ -66,6 +67,18 @@ button,input{font:inherit;color:inherit}
 .paper{display:flex;align-items:center;gap:var(--space-2)}
 .paper .field{width:auto;min-width:0}
 
+/* Party statement: a ledger table that also prints on ordinary paper. */
+.statement-head h2{margin:var(--space-1) 0}
+.ledger{width:100%;border-collapse:collapse}
+.ledger th,.ledger td{padding:var(--space-2) var(--space-3);border-bottom:1px solid var(--border-soft);text-align:left;vertical-align:top}
+.ledger .num{text-align:right;white-space:nowrap}
+.ledger thead th{font-weight:700;border-bottom-color:var(--border)}
+.ledger .carry td{font-weight:700;background:var(--surface)}
+.ledger tfoot td{font-weight:700;border-top:1px solid var(--border)}
+.ledger .cancelled td{color:var(--muted)}
+.ledger .badge{margin-left:var(--space-2);color:var(--danger)}
+.print-only{display:none}
+
 @media (max-width:760px){
   .counter{grid-template-columns:1fr}
 }
@@ -78,4 +91,19 @@ button,input{font:inherit;color:inherit}
   .counter{display:block;padding:0}
   .slip{max-width:none;border:0;padding:0;color:black;background:white}
   .slip hr{border-top-color:black}
+  .print-only{display:block}
+  .ledger th,.ledger td{color:black;border-color:black}
+  .ledger .carry td{background:white}
 }
+
+/* Money: account balance tiles and section headings. */
+.section-title{font-size:1rem;margin:var(--space-4) 0 var(--space-2)}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:var(--space-3)}
+.tile{display:flex;flex-direction:column;gap:var(--space-1);padding:var(--space-3) var(--space-4);border:1px solid var(--border-soft);border-radius:var(--radius-md)}
+.row.static{cursor:default}
+.row.static:hover{background:transparent}
+
+/* Choosing which bills a payment settles. */
+.bills{border:0;padding:0;margin:var(--space-3) 0}
+.bills legend{font-weight:700}
+.row.bill{grid-template-columns:auto 1fr auto;cursor:pointer}

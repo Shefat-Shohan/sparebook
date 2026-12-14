@@ -37,7 +37,8 @@ export default function Collect() {
     if (!result.ok || !config || !partyId || busy) return;
     setBusy(true); // a second tap must not record the same payment twice
     const { store } = await openShop(config);
-    const payment = { id: uuidv7(getRandomValues), partyId, amount: result.amount, docDate: today() };
+    const newId = () => uuidv7(getRandomValues);
+    const payment = { id: newId(), partyId, amount: result.amount, docDate: today(), newId };
     const number = await (paying ? store.savePaymentOut(payment) : store.savePaymentIn(payment));
     // The slip shows the figure the phone now holds for this party, so it always matches the saved memo.
     const balanceAfter = (await store.listParties()).find((p) => p.id === partyId)?.balance ?? 0;

@@ -4,6 +4,7 @@ import { ApiError, type ShopSummary } from '@sparebook/sync-client';
 import { Counter } from './screens/Counter';
 import { Dues } from './screens/Dues';
 import { Memos } from './screens/Memos';
+import { Money } from './screens/Money';
 import { Purchase } from './screens/Purchase';
 import { SignIn } from './screens/SignIn';
 import { API_URL, authApi, readStored, writeStored } from './session';
@@ -12,7 +13,7 @@ import { closeShops } from './shop';
 export function App() {
   const [stored, setStored] = useState(readStored);
   const [shops, setShops] = useState<ShopSummary[]>([]);
-  const [view, setView] = useState<'counter' | 'memos' | 'dues' | 'purchase'>('counter');
+  const [view, setView] = useState<'counter' | 'memos' | 'dues' | 'purchase' | 'money'>('counter');
 
   const reset = useCallback(() => {
     writeStored({ token: null, businessId: null });
@@ -61,6 +62,7 @@ export function App() {
   if (view === 'memos') return <Memos config={config} shopName={shopName} onBack={back} />;
   if (view === 'dues') return <Dues config={config} shopName={shopName} onBack={back} />;
   if (view === 'purchase') return <Purchase config={config} onBack={back} />;
+  if (view === 'money') return <Money config={config} onBack={back} />;
   return (
     <Counter
       config={config}
@@ -70,6 +72,7 @@ export function App() {
       onOpenMemos={() => setView('memos')}
       onOpenDues={() => setView('dues')}
       onOpenPurchase={() => setView('purchase')}
+      onOpenMoney={() => setView('money')}
     />
   );
 }

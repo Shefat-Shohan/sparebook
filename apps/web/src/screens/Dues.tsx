@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import { bdToday, formatTaka, settleCollection, uuidv7 } from '@sparebook/domain';
+import { bdToday, formatTaka, MONEY_ACCOUNTS, settleCollection, uuidv7, type MoneyAccount } from '@sparebook/domain';
 import { t } from '@sparebook/i18n';
 import { buildPaymentReceipt, type ReceiptData } from '@sparebook/receipt';
+import { ACCOUNT_LABEL } from '../moneyLabels';
+import type { OpenBillRow } from '@sparebook/sync-client';
 import type { SyncConfig } from '../session';
 import { openShop } from '../shop';
 import { printSlip } from '../printing';
+import { BillPicker, chosenAllocations } from './BillPicker';
 import { ReceiptSlip } from './ReceiptSlip';
+import { Statement, type StatementParty } from './Statement';
 
 const newId = () => uuidv7((bytes) => crypto.getRandomValues(bytes));
 const money = (v: number) => formatTaka(v, { bnDigits: true });
@@ -32,8 +36,12 @@ export function Dues({ config, shopName, onBack }: { config: SyncConfig; shopNam
   const [filter, setFilter] = useState('');
   const [chosen, setChosen] = useState<Debtor | null>(null);
   const [text, setText] = useState('');
+  const [via, setVia] = useState<MoneyAccount>('cash');
+  const [bills, setBills] = useState<OpenBillRow[]>([]);
+  const [ticked, setTicked] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [slip, setSlip] = useState<ReceiptData | null>(null);
+  const [statementFor, setStatementFor] = useState<StatementParty | null>(null);
   const paying = mode === 'out';
 
   const load = useCallback(async () => {
@@ -65,6 +73,24 @@ export function Dues({ config, shopName, onBack }: { config: SyncConfig; shopNam
   }, [debtors, filter]);
   const totalOwed = debtors.reduce((sum, d) => sum + d.owed, 0);
 
+  useEffect(() => {
+    setTicked(new Set());
+    if (!chosen) return setBills([]);
+    let alive = true;
+    void openShop(config)
+      .then(({ store }) => store.openBills(chosen.id, paying ? 'purchase' : 'sale'))
+      .then((b) => { if (alive) setBills(b); });
+    return () => { alive = false; };
+  }, [chosen, config, paying]);
+
+  const toggleBill = (id: string) =>
+    setTicked((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
   const result = chosen ? settleCollection(chosen.owed, text) : null;
   const error =
     result && !result.ok && text.trim() !== ''
@@ -79,7 +105,10 @@ export function Dues({ config, shopName, onBack }: { config: SyncConfig; shopNam
       try {
         const { store, engine } = await openShop(config);
         const docDate = bdToday();
-        const payment = { id: newId(), partyId: chosen.id, amount: result.amount, docDate };
+        const payment = {
+          id: newId(), partyId: chosen.id, amount: result.amount, docDate, account: via, newId,
+          allocations: chosenAllocations(bills, ticked),
+        };
         const number = await (paying ? store.savePaymentOut(payment) : store.savePaymentIn(payment));
         // the slip shows the balance the browser now holds for this party, so it matches the saved memo
         const balanceAfter = (await store.listParties()).find((p) => p.id === chosen.id)?.balance ?? 0;
@@ -97,8 +126,12 @@ export function Dues({ config, shopName, onBack }: { config: SyncConfig; shopNam
         setBusy(false);
       }
     },
-    [chosen, result, busy, config, shopName, load, mode, paying],
+    [chosen, result, busy, config, shopName, load, mode, paying, via, bills, ticked],
   );
+
+  if (statementFor) {
+    return <Statement config={config} shopName={shopName} party={statementFor} onBack={() => setStatementFor(null)} />;
+  }
 
   return (
     <div className="page">
@@ -136,6 +169,11 @@ export function Dues({ config, shopName, onBack }: { config: SyncConfig; shopNam
             onChange={(e) => setText(e.target.value)}
           />
           {error ? <p className="error" role="alert">{error}</p> : null}
+          <label htmlFor="collect-via">{t('payVia')}</label>
+          <select id="collect-via" className="field" value={via} onChange={(e) => setVia(e.target.value as MoneyAccount)}>
+            {MONEY_ACCOUNTS.map((a) => <option key={a} value={a}>{t(ACCOUNT_LABEL[a])}</option>)}
+          </select>
+          <BillPicker bills={bills} amount={result?.ok ? result.amount : chosen.owed} ticked={ticked} onToggle={toggleBill} />
           {result?.ok ? <p className="muted">{`${t(paying ? 'youOwe' : 'dueAmount')} ${money(chosen.owed - result.amount)}`}</p> : null}
           <div className="actions">
             <button className="btn" type="submit" disabled={!result?.ok || busy}>{t(paying ? 'payOutSave' : 'collectSave')}</button>
@@ -152,7 +190,7 @@ export function Dues({ config, shopName, onBack }: { config: SyncConfig; shopNam
           <ul className="list noprint">
             {shown.length === 0 ? <li className="muted pad">{t(paying ? 'noPayables' : 'noDues')}</li> : null}
             {shown.map((d) => (
-              <li key={d.id}>
+              <li key={d.id} className="split">
                 <button className="row" type="button" onClick={() => { setChosen(d); setSlip(null); }}>
                   <span>
                     {d.name}
@@ -161,6 +199,7 @@ export function Dues({ config, shopName, onBack }: { config: SyncConfig; shopNam
                   <strong className="out">{money(d.owed)}</strong>
                   <span className="muted">{t(paying ? 'payOut' : 'collect')}</span>
                 </button>
+                <button className="btn quiet small" type="button" onClick={() => setStatementFor(d)}>{t('statementLink')}</button>
               </li>
             ))}
           </ul>
