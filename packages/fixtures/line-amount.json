@@ -1,0 +1,10 @@
+[
+  { "qtyMilli": 1000, "rate": 35000, "expected": 35000 },
+  { "qtyMilli": 2500, "rate": 35000, "expected": 87500 },
+  { "qtyMilli": 1500, "rate": 1, "expected": 2 },
+  { "qtyMilli": 1499, "rate": 1, "expected": 1 },
+  { "qtyMilli": 333, "rate": 10000, "expected": 3330 },
+  { "qtyMilli": 1, "rate": 499, "expected": 0 },
+  { "qtyMilli": 1, "rate": 500, "expected": 1 },
+  { "qtyMilli": 12000, "rate": 1250000, "expected": 15000000 }
+]

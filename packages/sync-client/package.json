@@ -1,0 +1,10 @@
+{
+  "name": "@sparebook/sync-client",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "scripts": { "test": "vitest run", "typecheck": "tsc -p ." },
+  "dependencies": { "@sparebook/domain": "workspace:*" },
+  "devDependencies": { "@types/node": "^22.0.0" }
+}

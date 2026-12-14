@@ -1,0 +1,15 @@
+[
+  { "input": "01712345678", "expected": "+8801712345678" },
+  { "input": "+8801712345678", "expected": "+8801712345678" },
+  { "input": "8801712345678", "expected": "+8801712345678" },
+  { "input": "+880 1712-345678", "expected": "+8801712345678" },
+  { "input": "০১৭১২৩৪৫৬৭৮", "expected": "+8801712345678" },
+  { "input": " (017) 1234 5678 ", "expected": "+8801712345678" },
+  { "input": "01312345678", "expected": "+8801312345678" },
+  { "input": "01912345678", "expected": "+8801912345678" },
+  { "input": "01212345678", "expected": null },
+  { "input": "0171234567", "expected": null },
+  { "input": "017123456789", "expected": null },
+  { "input": "abc", "expected": null },
+  { "input": "", "expected": null }
+]

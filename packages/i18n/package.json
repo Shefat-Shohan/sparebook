@@ -1,0 +1,8 @@
+{
+  "name": "@sparebook/i18n",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "scripts": { "typecheck": "tsc -p .", "test": "echo no tests" }
+}

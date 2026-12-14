@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "skills": {
+    "laravel-best-practices": {
+      "source": "laravel/boost",
+      "sourceType": "github",
+      "skillPath": ".ai/laravel/skill/laravel-best-practices/SKILL.md",
+      "computedHash": "f256804a4ddc96f54a8653376377d7df83c4b22e7988886d8f47bfe90bae96b3"
+    },
+    "vercel-react-best-practices": {
+      "source": "vercel-labs/agent-skills",
+      "sourceType": "github",
+      "skillPath": "skills/react-best-practices/SKILL.md",
+      "computedHash": "1adb1d6c8adffc5714bdc5a41c9bb9f3a8c5e2b561667f41f3f1325f01d7845b"
+    },
+    "vercel-react-native-skills": {
+      "source": "vercel-labs/agent-skills",
+      "sourceType": "github",
+      "skillPath": "skills/react-native-skills/SKILL.md",
+      "computedHash": "0333a5b145fe3c1eac17462a8d192036c51a2cb28fde717ec54e022c2617c5d5"
+    }
+  }
+}

@@ -1,0 +1,18 @@
+/* Sparebook tokens. Names follow the open-design token schema (the tokens.css files under design-systems)
+   so components stay portable. Values per plan: teal brand, high contrast, 16sp body,
+   meaning colours always paired with a sign/word, flat surfaces with borders, 48dp targets. */
+:root {
+  --bg: #ffffff; --surface: #f6f8f8; --fg: #0f1b1c; --fg-2: #2f3f41; --muted: #5d6e70;
+  --border: #cfd9da; --border-soft: #e6ecec;
+  --accent: #0f766e; --accent-on: #ffffff;
+  --success: #15803d; /* money in, in stock */
+  --warn: #b45309;    /* low stock */
+  --danger: #b91c1c;  /* due, money out, out of stock */
+  --font-body: "Noto Sans Bengali", "Noto Sans", system-ui, sans-serif;
+  --text-sm: 14px; --text-base: 16px; --text-amount: 24px; --text-title: 20px;
+  --leading-body: 1.5;
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-6: 24px;
+  --radius-md: 8px;
+  --target-min: 48px; --target-primary: 56px;
+  --motion: 180ms;
+}
