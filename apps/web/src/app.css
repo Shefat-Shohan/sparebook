@@ -40,7 +40,7 @@ button,input{font:inherit;color:inherit}
 .total{display:flex;justify-content:space-between;align-items:center;padding:var(--space-3) 0;border-top:1px solid var(--border)}
 .customer{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-2)}
 .customer-pick{display:flex;flex-direction:column;gap:var(--space-2)}
-.saved{display:flex;align-items:center;gap:var(--space-4)}
+.saved{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-4)}
 
 .page{max-width:760px;margin:0 auto;padding:var(--space-4);display:flex;flex-direction:column;gap:var(--space-3)}
 .daybar{display:flex;align-items:center;gap:var(--space-2)}
@@ -62,6 +62,9 @@ button,input{font:inherit;color:inherit}
 .slip-line{display:grid;grid-template-columns:1fr auto auto;gap:var(--space-2)}
 .slip-row{display:flex;justify-content:space-between}
 .slip .slip-title{font-weight:700;margin:var(--space-2) 0}
+.slip .slip-credit{font-size:.8em;margin-top:var(--space-2)}
+.paper{display:flex;align-items:center;gap:var(--space-2)}
+.paper .field{width:auto;min-width:0}
 
 @media (max-width:760px){
   .counter{grid-template-columns:1fr}

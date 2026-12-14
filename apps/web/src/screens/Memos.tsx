@@ -5,6 +5,7 @@ import { buildMemoReceipt, type ReceiptData } from '@sparebook/receipt';
 import type { MemoLine, MemoRow } from '@sparebook/sync-client';
 import type { SyncConfig } from '../session';
 import { openShop } from '../shop';
+import { printSlip } from '../printing';
 import { ReceiptSlip } from './ReceiptSlip';
 
 const newId = () => uuidv7((bytes) => crypto.getRandomValues(bytes));
@@ -39,7 +40,7 @@ export function Memos({ config, shopName, onBack }: { config: SyncConfig; shopNa
   // The slip is drawn first, then the browser's print dialog opens on it.
   useEffect(() => {
     if (!printing) return;
-    window.print();
+    printSlip();
     setPrinting(null);
   }, [printing]);
 

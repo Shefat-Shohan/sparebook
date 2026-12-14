@@ -1,0 +1,18 @@
+{
+  "_about": "The plan's Bangla test set: words that break naive text handling. Every output (screen, receipt, PDF) must carry them through unchanged. র‍্যাক contains a zero-width joiner (U+200D) after র, which must survive.",
+  "words": [
+    "ক্ষ",
+    "জ্ঞ",
+    "ন্ত্র",
+    "র‍্যাক",
+    "শক্তিশালী",
+    "স্ট্র্যাপ",
+    "ক্লাচ প্লেট",
+    "স্পার্ক প্লাগ",
+    "ব্রেক শু",
+    "চেইন স্প্রোকেট",
+    "হেডলাইট বাল্ব",
+    "ইঞ্জিন অয়েল ১০ডব্লিউ-৩০",
+    "মেসার্স যশোর মোটরসাইকেল পার্টস অ্যান্ড অটো ইঞ্জিনিয়ারিং ওয়ার্কশপ"
+  ]
+}

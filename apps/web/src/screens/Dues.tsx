@@ -4,6 +4,7 @@ import { t } from '@sparebook/i18n';
 import { buildPaymentReceipt, type ReceiptData } from '@sparebook/receipt';
 import type { SyncConfig } from '../session';
 import { openShop } from '../shop';
+import { printSlip } from '../printing';
 import { ReceiptSlip } from './ReceiptSlip';
 
 const newId = () => uuidv7((bytes) => crypto.getRandomValues(bytes));
@@ -114,7 +115,7 @@ export function Dues({ config, shopName, onBack }: { config: SyncConfig; shopNam
       {slip ? (
         <div className="saved noprint">
           <p className="in" role="status">{`${t(paying ? 'saved' : 'collected')} · ${t('memo')} ${slip.memo}`}</p>
-          <button className="btn quiet" type="button" onClick={() => window.print()}>{t('printReceipt')}</button>
+          <button className="btn quiet" type="button" onClick={() => printSlip()}>{t('printReceipt')}</button>
           <button className="btn quiet" type="button" onClick={() => setSlip(null)}>{t('receiptDone')}</button>
         </div>
       ) : null}

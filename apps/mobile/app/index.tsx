@@ -36,7 +36,7 @@ export default function CounterSale() {
   const [cart, setCart] = useState<Cart>(emptyCart);
   const [savedNumber, setSavedNumber] = useState<number | null>(null);
   const [lastReceipt, setLastReceipt] = useState<ReceiptData | null>(null);
-  const [party, setParty] = useState<{ id: string; name: string } | null>(null);
+  const [party, setParty] = useState<{ id: string; name: string; balance: number } | null>(null);
   const [paidText, setPaidText] = useState('');
   const receiptOutput = useReceiptOutput();
 
@@ -74,12 +74,12 @@ export default function CounterSale() {
   }, []);
 
   // The customer chosen on the party screen comes back as route params ('' means cash customer).
-  const { partyId, partyName } = useLocalSearchParams<{ partyId?: string; partyName?: string }>();
+  const { partyId, partyName, partyBalance } = useLocalSearchParams<{ partyId?: string; partyName?: string; partyBalance?: string }>();
   useEffect(() => {
     if (partyId === undefined) return;
-    setParty(partyId ? { id: partyId, name: partyName ?? '' } : null);
-    router.setParams({ partyId: undefined, partyName: undefined });
-  }, [partyId, partyName, router]);
+    setParty(partyId ? { id: partyId, name: partyName ?? '', balance: Number(partyBalance) || 0 } : null);
+    router.setParams({ partyId: undefined, partyName: undefined, partyBalance: undefined });
+  }, [partyId, partyName, partyBalance, router]);
 
   const payment = useMemo(() => settlePayment(total, paidText, party !== null), [total, paidText, party]);
   const paymentError: MessageKey | null = payment.ok
@@ -103,7 +103,7 @@ export default function CounterSale() {
       buildReceipt({
         shopName: shops.find((s) => s.id === config?.businessId)?.name ?? t('appName'),
         series: 'A', number, docDate: today(), time: nowTime(),
-        lines: sale.lines, discount: 0, paid, partyName: customer?.name ?? null,
+        lines: sale.lines, discount: 0, paid, partyName: customer?.name ?? null, previousDue: customer?.balance ?? 0,
       }),
     );
   }, [cart, party, payment, saveSale, shops, config]);

@@ -51,7 +51,7 @@ export default function Party() {
 
   const pick = useCallback(
     (p: PartyRow | null) => {
-      router.navigate({ pathname: returnPath, params: { partyId: p?.id ?? '', partyName: p?.name ?? '' } });
+      router.navigate({ pathname: returnPath, params: { partyId: p?.id ?? '', partyName: p?.name ?? '', partyBalance: String(p?.balance ?? 0) } });
     },
     [router, returnPath],
   );

@@ -1,0 +1,13 @@
+[
+  { "name": "cash sale, paid in full", "lines": [{ "qtyMilli": 1000, "rate": 35000, "discount": 0 }], "discount": 0, "paid": 35000, "hasParty": false, "expected": { "subtotal": 35000, "total": 35000, "due": 0 } },
+  { "name": "three items, fractional quantity", "lines": [{ "qtyMilli": 2500, "rate": 35000, "discount": 0 }, { "qtyMilli": 1000, "rate": 28000, "discount": 0 }, { "qtyMilli": 333, "rate": 10000, "discount": 0 }], "discount": 0, "paid": 118830, "hasParty": false, "expected": { "subtotal": 118830, "total": 118830, "due": 0 } },
+  { "name": "line and memo discounts", "lines": [{ "qtyMilli": 2000, "rate": 50000, "discount": 5000 }, { "qtyMilli": 1000, "rate": 12000, "discount": 0 }], "discount": 2000, "paid": 105000, "hasParty": false, "expected": { "subtotal": 107000, "total": 105000, "due": 0 } },
+  { "name": "half-poisha rounding on each line, then summed", "lines": [{ "qtyMilli": 1500, "rate": 1, "discount": 0 }, { "qtyMilli": 1500, "rate": 1, "discount": 0 }], "discount": 0, "paid": 4, "hasParty": false, "expected": { "subtotal": 4, "total": 4, "due": 0 } },
+  { "name": "party sale leaves a due", "lines": [{ "qtyMilli": 2500, "rate": 35000, "discount": 0 }], "discount": 0, "paid": 30000, "hasParty": true, "expected": { "subtotal": 87500, "total": 87500, "due": 57500 } },
+  { "name": "party sale, nothing paid", "lines": [{ "qtyMilli": 12000, "rate": 1250000, "discount": 0 }], "discount": 0, "paid": 0, "hasParty": true, "expected": { "subtotal": 15000000, "total": 15000000, "due": 15000000 } },
+  { "name": "free item at zero rate", "lines": [{ "qtyMilli": 1000, "rate": 0, "discount": 0 }], "discount": 0, "paid": 0, "hasParty": false, "expected": { "subtotal": 0, "total": 0, "due": 0 } },
+  { "name": "due without a party is refused", "lines": [{ "qtyMilli": 1000, "rate": 35000, "discount": 0 }], "discount": 0, "paid": 30000, "hasParty": false, "error": "party_required" },
+  { "name": "paying more than the total is refused", "lines": [{ "qtyMilli": 1000, "rate": 35000, "discount": 0 }], "discount": 0, "paid": 35001, "hasParty": true, "error": "overpaid" },
+  { "name": "line discount larger than the line", "lines": [{ "qtyMilli": 1000, "rate": 1000, "discount": 1001 }], "discount": 0, "paid": 0, "hasParty": false, "error": "line_negative" },
+  { "name": "memo discount larger than the subtotal", "lines": [{ "qtyMilli": 1000, "rate": 1000, "discount": 0 }], "discount": 1001, "paid": 0, "hasParty": false, "error": "total_negative" }
+]

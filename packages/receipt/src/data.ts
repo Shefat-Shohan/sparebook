@@ -12,6 +12,8 @@ export interface ReceiptInput {
   discount: number;
   paid: number;
   partyName?: string | null;
+  /** What the party already owed before this memo (their balance just before it). Shown only when positive. */
+  previousDue?: number;
 }
 
 /** Everything the receipt shows, already formatted, so the drawing code holds no business rules. */
@@ -26,6 +28,9 @@ export interface ReceiptData {
   total: string;
   paid: string;
   due: string | null;
+  /** For a party sale with an earlier due: what they owed before, and everything they owe now. */
+  previousDue: string | null;
+  totalDue: string | null;
   /** Set for a money-in or money-out slip, which has no item lines. */
   payment: { kind: 'in' | 'out'; amount: string; balance: string | null } | null;
 }
@@ -65,6 +70,8 @@ export function buildPaymentReceipt(input: PaymentReceiptInput, opts: { bnDigits
     total: money(input.amount),
     paid: money(input.amount),
     due: null,
+    previousDue: null,
+    totalDue: null,
     payment: { kind: input.kind, amount: money(input.amount), balance: remaining > 0 ? money(remaining) : null },
   };
 }
@@ -122,6 +129,7 @@ export function buildReceipt(input: ReceiptInput, opts: { bnDigits?: boolean } =
   const subtotal = input.lines.reduce((sum, l) => sum + lineTotal(l), 0);
   const total = subtotal - input.discount;
   const due = total - input.paid;
+  const previous = input.partyName ? (input.previousDue ?? 0) : 0;
   const number = bn ? toBanglaDigits(String(input.number)) : String(input.number);
   const time = input.time ? (bn ? toBanglaDigits(input.time) : input.time) : null;
 
@@ -141,6 +149,8 @@ export function buildReceipt(input: ReceiptInput, opts: { bnDigits?: boolean } =
     total: money(total),
     paid: money(input.paid),
     due: due > 0 ? money(due) : null,
+    previousDue: previous > 0 ? money(previous) : null,
+    totalDue: previous > 0 ? money(previous + Math.max(0, due)) : null,
     payment: null,
   };
 }

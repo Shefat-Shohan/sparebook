@@ -9,6 +9,8 @@ import { buildIndex, search } from '@sparebook/search';
 import { useShop, type CounterItem, type Customer } from '../useShop';
 import { NewItemForm } from './NewItemForm';
 import { PartyPicker } from './PartyPicker';
+import { printSlip } from '../printing';
+import { PaperPicker } from './PaperPicker';
 import { ReceiptSlip } from './ReceiptSlip';
 import type { SyncConfig } from '../session';
 
@@ -65,7 +67,7 @@ export function Counter({ config, shopName, onTokenRejected, onSignOut, onOpenMe
       setReceipt(
         buildReceipt({
           shopName, series: 'A', number, docDate: bdToday(), time: nowTime(),
-          lines: sale.lines, discount: sale.discount, paid, partyName: customer?.name ?? null,
+          lines: sale.lines, discount: sale.discount, paid, partyName: customer?.name ?? null, previousDue: customer?.balance ?? 0,
         }),
       );
       setCart(emptyCart);
@@ -172,7 +174,8 @@ export function Counter({ config, shopName, onTokenRejected, onSignOut, onOpenMe
         {receipt ? (
           <div className="saved">
             <p className="in" role="status">{`${t('saved')} · ${t('memo')} ${receipt.memo}`}</p>
-            <button className="btn quiet" type="button" onClick={() => window.print()}>{t('printReceipt')}</button>
+            <PaperPicker />
+            <button className="btn quiet" type="button" onClick={() => printSlip()}>{t('printReceipt')}</button>
           </div>
         ) : null}
       </section>

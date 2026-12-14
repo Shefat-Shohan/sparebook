@@ -5,4 +5,5 @@ export * from './item';
 export * from './money';
 export * from './payment';
 export * from './phone';
+export * from './sale';
 export * from './uuid';

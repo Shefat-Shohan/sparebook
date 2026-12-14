@@ -32,10 +32,13 @@ export function ReceiptSlip({ data }: { data: ReceiptData }) {
           <Row label={t('total')} value={data.total} strong />
           <Row label={t('receiptPaid')} value={data.paid} />
           {data.due ? <Row label={t('receiptDue')} value={data.due} strong /> : null}
+          {data.previousDue ? <Row label={t('receiptPreviousDue')} value={data.previousDue} /> : null}
+          {data.totalDue ? <Row label={t('receiptTotalDue')} value={data.totalDue} strong /> : null}
         </>
       )}
       <hr />
       <p className="centered">{t('receiptThanks')}</p>
+      <p className="centered slip-credit">{t('receiptMadeWith')}</p>
     </section>
   );
 }

@@ -6,6 +6,8 @@ use App\Models\User;
 use App\Modules\Auth\Models\Membership;
 use App\Modules\Businesses\Models\Business;
 use App\Modules\Trade\Support\Money;
+use App\Modules\Trade\Support\SaleTotals;
+use App\Modules\Trade\Support\SaleTotalsRefused;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -64,6 +66,22 @@ class SyncTest extends TestCase
         $this->assertNotEmpty($cases);
         foreach ($cases as $c) {
             $this->assertSame($c['expected'], Money::lineAmount($c['qtyMilli'], $c['rate']), json_encode($c));
+        }
+    }
+
+    public function test_sale_totals_match_shared_fixtures(): void
+    {
+        $cases = json_decode(file_get_contents(base_path('../../packages/fixtures/sale-totals.json')), true);
+        $this->assertNotEmpty($cases);
+        foreach ($cases as $c) {
+            $lines = array_map(fn ($l) => ['qty_milli' => $l['qtyMilli'], 'rate' => $l['rate'], 'discount' => $l['discount']], $c['lines']);
+            try {
+                $t = SaleTotals::compute($lines, $c['discount'], $c['paid'], $c['hasParty']);
+                $this->assertArrayNotHasKey('error', $c, $c['name']);
+                $this->assertSame($c['expected'], ['subtotal' => $t->subtotal, 'total' => $t->total, 'due' => $t->due], $c['name']);
+            } catch (SaleTotalsRefused $e) {
+                $this->assertSame($c['error'] ?? 'no error expected', $e->getMessage(), $c['name']);
+            }
         }
     }
 

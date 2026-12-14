@@ -9,6 +9,8 @@ use App\Modules\Trade\Models\DocumentLine;
 use App\Modules\Trade\Models\Item;
 use App\Modules\Trade\Models\Party;
 use App\Modules\Trade\Support\Money;
+use App\Modules\Trade\Support\SaleTotals;
+use App\Modules\Trade\Support\SaleTotalsRefused;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 
@@ -133,31 +135,35 @@ class ApplyChange
         $items = Item::withTrashed()->where('business_id', $businessId)
             ->whereIn('id', collect($d['lines'])->pluck('item_id')->unique())->get()->keyBy('id');
 
-        $subtotal = 0;
-        $cogs = 0;
-        $lineRows = [];
         foreach ($d['lines'] as $line) {
-            $item = $items[$line['item_id']] ?? throw new SyncRejected('unknown_item');
-            $amount = Money::lineAmount($line['qty_milli'], $line['rate']) - ($line['discount'] ?? 0);
-            if ($amount < 0) {
-                throw new SyncRejected('invalid');
-            }
-            $subtotal += $amount;
-            $cogs += Money::lineAmount($line['qty_milli'], $item->cost);
-            $lineRows[] = $line + ['amount' => $amount, 'unit_cost' => $item->cost];
+            $items[$line['item_id']] ?? throw new SyncRejected('unknown_item');
         }
 
         $discount = $d['discount'] ?? 0;
-        $total = $subtotal - $discount;
-        if ($total < 0 || $total !== $d['total']) {
+        try {
+            $totals = SaleTotals::compute($d['lines'], $discount, $d['paid'], $party !== null);
+        } catch (SaleTotalsRefused $e) {
+            // The codes the phones already know how to show.
+            throw new SyncRejected(match ($e->getMessage()) {
+                'line_negative' => 'invalid',
+                'total_negative' => 'totals_mismatch',
+                'overpaid' => 'overpaid',
+                'party_required' => 'party_required_for_due',
+            });
+        }
+        if ($totals->total !== $d['total']) {
             throw new SyncRejected('totals_mismatch');
         }
-        if ($d['paid'] > $total) {
-            throw new SyncRejected('overpaid');
-        }
-        $due = $total - $d['paid'];
-        if ($due > 0 && $party === null) {
-            throw new SyncRejected('party_required_for_due');
+        $subtotal = $totals->subtotal;
+        $total = $totals->total;
+        $due = $totals->due;
+
+        $cogs = 0;
+        $lineRows = [];
+        foreach ($d['lines'] as $i => $line) {
+            $item = $items[$line['item_id']];
+            $cogs += Money::lineAmount($line['qty_milli'], $item->cost);
+            $lineRows[] = $line + ['amount' => $totals->lineAmounts[$i], 'unit_cost' => $item->cost];
         }
 
         $doc = new Document(['id' => $d['id']]);

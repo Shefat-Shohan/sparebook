@@ -163,4 +163,22 @@ describe('buildReceipt', () => {
     );
     expect(r).toMatchObject({ subtotal: '৳1,000', discount: '৳100', total: '৳900', paid: '৳500', due: '৳400', party: 'Rahim', memo: 'A-3' });
   });
+
+  it('a party sale shows the earlier due and everything owed now', () => {
+    const base = { shopName: 'Shop', series: 'A', number: 4, docDate: '2026-12-14', lines: [line('1', 'Plug', 1000, 100000)], discount: 0, partyName: 'Rahim' };
+    expect(buildReceipt({ ...base, paid: 60000, previousDue: 25000 }, { bnDigits: false }))
+      .toMatchObject({ due: '৳400', previousDue: '৳250', totalDue: '৳650' });
+    // paid in full: still shows the old due that remains
+    expect(buildReceipt({ ...base, paid: 100000, previousDue: 25000 }, { bnDigits: false }))
+      .toMatchObject({ due: null, previousDue: '৳250', totalDue: '৳250' });
+  });
+
+  it('shows no earlier due when there was none, the party has credit, or it is a cash sale', () => {
+    const base = { shopName: 'Shop', series: 'A', number: 5, docDate: '2026-12-14', lines: [line('1', 'Plug', 1000, 100000)], discount: 0, paid: 100000 };
+    for (const r of [
+      buildReceipt({ ...base, partyName: 'Rahim', previousDue: 0 }),
+      buildReceipt({ ...base, partyName: 'Rahim', previousDue: -5000 }),
+      buildReceipt({ ...base, previousDue: 25000 }),
+    ]) expect(r).toMatchObject({ previousDue: null, totalDue: null });
+  });
 });

@@ -50,10 +50,13 @@ export function ReceiptView({ data, paper, ref }: Props) {
           <Row label={t('total')} value={data.total} strong />
           <Row label={t('receiptPaid')} value={data.paid} />
           {data.due ? <Row label={t('receiptDue')} value={data.due} strong /> : null}
+          {data.previousDue ? <Row label={t('receiptPreviousDue')} value={data.previousDue} /> : null}
+          {data.totalDue ? <Row label={t('receiptTotalDue')} value={data.totalDue} strong /> : null}
         </>
       )}
       <View style={styles.rule} />
       <Text style={styles.thanks}>{t('receiptThanks')}</Text>
+      <Text style={styles.credit}>{t('receiptMadeWith')}</Text>
     </View>
   );
 }
@@ -84,4 +87,5 @@ const styles = StyleSheet.create({
   totalLabel: { color: BLACK, fontSize: 28, lineHeight: 42, fontWeight: '700' },
   totalValue: { color: BLACK, fontSize: 28, lineHeight: 42, fontWeight: '700' },
   thanks: { color: BLACK, fontSize: 22, lineHeight: 33, textAlign: 'center' },
+  credit: { color: BLACK, fontSize: 18, lineHeight: 27, textAlign: 'center', marginTop: 4 },
 });
